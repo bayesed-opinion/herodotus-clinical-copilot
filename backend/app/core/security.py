@@ -44,4 +44,3 @@ def decode_access_token(token: str, settings: Settings) -> dict:
 def generate_refresh_token() -> str:
     """Create an opaque refresh token for server-side storage."""
     return token_urlsafe(48)
-

@@ -83,4 +83,3 @@ class GraphRelationshipType(StrEnum):
     TREATED_BY = "treated_by"
     OBSERVED_IN = "observed_in"
     RELATED_TO = "related_to"
-

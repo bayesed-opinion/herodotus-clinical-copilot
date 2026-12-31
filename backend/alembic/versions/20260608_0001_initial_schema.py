@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
@@ -15,12 +16,15 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     """Create pgvector extension, enums, tables, and indexes."""
     op.execute("CREATE EXTENSION IF NOT EXISTS vector")
-    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto")
 
-    user_role = sa.Enum("patient", "doctor", "admin", name="user_role")
-    user_status = sa.Enum("active", "disabled", "pending_verification", name="user_status")
-    document_status = sa.Enum("uploaded", "processing", "processed", "failed", name="document_status")
-    document_type = sa.Enum(
+    user_role = postgresql.ENUM("patient", "doctor", "admin", name="user_role", create_type=False)
+    user_status = postgresql.ENUM(
+        "active", "disabled", "pending_verification", name="user_status", create_type=False
+    )
+    document_status = postgresql.ENUM(
+        "uploaded", "processing", "processed", "failed", name="document_status", create_type=False
+    )
+    document_type = postgresql.ENUM(
         "prescription",
         "lab_report",
         "imaging_report",
@@ -28,11 +32,16 @@ def upgrade() -> None:
         "consultation_note",
         "other",
         name="document_type",
+        create_type=False,
     )
-    conversation_type = sa.Enum("patient_intake", "doctor_copilot", name="conversation_type")
-    message_sender = sa.Enum("user", "assistant", "system", "tool", name="message_sender")
-    risk_level = sa.Enum("low", "moderate", "high", "critical", name="risk_level")
-    graph_node_type = sa.Enum(
+    conversation_type = postgresql.ENUM(
+        "patient_intake", "doctor_copilot", name="conversation_type", create_type=False
+    )
+    message_sender = postgresql.ENUM(
+        "user", "assistant", "system", "tool", name="message_sender", create_type=False
+    )
+    risk_level = postgresql.ENUM("low", "moderate", "high", "critical", name="risk_level", create_type=False)
+    graph_node_type = postgresql.ENUM(
         "disease",
         "symptom",
         "medication",
@@ -40,16 +49,19 @@ def upgrade() -> None:
         "allergy",
         "procedure",
         name="graph_node_type",
+        create_type=False,
     )
-    graph_relationship_type = sa.Enum(
+    graph_relationship_type = postgresql.ENUM(
         "causes",
         "associated_with",
         "treated_by",
         "observed_in",
         "related_to",
         name="graph_relationship_type",
+        create_type=False,
     )
 
+    # The columns below use create_type=False, so each type is created only here.
     for enum_type in (
         user_role,
         user_status,
@@ -143,7 +155,9 @@ def upgrade() -> None:
     op.create_table(
         "document_pages",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("page_number", sa.Integer(), nullable=False),
         sa.Column("text", sa.Text(), nullable=False, server_default=""),
         sa.Column("ocr_confidence", sa.Numeric(5, 2), nullable=True),
@@ -155,7 +169,9 @@ def upgrade() -> None:
     op.create_table(
         "document_chunks",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("page_start", sa.Integer(), nullable=True),
         sa.Column("page_end", sa.Integer(), nullable=True),
         sa.Column("chunk_index", sa.Integer(), nullable=False),
@@ -173,7 +189,9 @@ def upgrade() -> None:
     op.create_table(
         "embeddings",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("chunk_id", sa.Uuid(), sa.ForeignKey("document_chunks.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "chunk_id", sa.Uuid(), sa.ForeignKey("document_chunks.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("patient_id", sa.Uuid(), sa.ForeignKey("patients.id", ondelete="CASCADE"), nullable=False),
         sa.Column("embedding_model", sa.String(length=120), nullable=False),
         sa.Column("embedding", sa.Text(), nullable=False),
@@ -227,7 +245,9 @@ def upgrade() -> None:
         op.create_table(
             table_name,
             sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-            sa.Column("patient_id", sa.Uuid(), sa.ForeignKey("patients.id", ondelete="CASCADE"), nullable=False),
+            sa.Column(
+                "patient_id", sa.Uuid(), sa.ForeignKey("patients.id", ondelete="CASCADE"), nullable=False
+            ),
             *columns,
             sa.Column("confidence", sa.Numeric(5, 2), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
@@ -290,14 +310,18 @@ def upgrade() -> None:
         "clinical_source_refs",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("patient_id", sa.Uuid(), sa.ForeignKey("patients.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column(
             "document_page_id",
             sa.Uuid(),
             sa.ForeignKey("document_pages.id", ondelete="SET NULL"),
             nullable=True,
         ),
-        sa.Column("chunk_id", sa.Uuid(), sa.ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True),
+        sa.Column(
+            "chunk_id", sa.Uuid(), sa.ForeignKey("document_chunks.id", ondelete="SET NULL"), nullable=True
+        ),
         sa.Column("entity_table", sa.String(length=80), nullable=False),
         sa.Column("entity_id", sa.Uuid(), nullable=False),
         sa.Column("quote", sa.Text(), nullable=True),
@@ -327,14 +351,21 @@ def upgrade() -> None:
     op.create_table(
         "conversation_messages",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
-        sa.Column("conversation_id", sa.Uuid(), sa.ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "conversation_id",
+            sa.Uuid(),
+            sa.ForeignKey("conversations.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
         sa.Column("sender_role", message_sender, nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
         sa.Column("structured_payload_json", sa.JSON(), nullable=False, server_default=sa.text("'{}'::json")),
         sa.Column("citations_json", sa.JSON(), nullable=False, server_default=sa.text("'[]'::json")),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
-    op.create_index("ix_conversation_messages_conversation", "conversation_messages", ["conversation_id", "created_at"])
+    op.create_index(
+        "ix_conversation_messages_conversation", "conversation_messages", ["conversation_id", "created_at"]
+    )
 
     op.create_table(
         "graph_nodes",
@@ -354,16 +385,24 @@ def upgrade() -> None:
         "graph_relationships",
         sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.text("gen_random_uuid()")),
         sa.Column("patient_id", sa.Uuid(), sa.ForeignKey("patients.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("source_node_id", sa.Uuid(), sa.ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("target_node_id", sa.Uuid(), sa.ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False),
+        sa.Column(
+            "source_node_id", sa.Uuid(), sa.ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False
+        ),
+        sa.Column(
+            "target_node_id", sa.Uuid(), sa.ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False
+        ),
         sa.Column("relationship_type", graph_relationship_type, nullable=False),
         sa.Column("confidence", sa.Numeric(5, 2), nullable=True),
-        sa.Column("source_document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True),
+        sa.Column(
+            "source_document_id", sa.Uuid(), sa.ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+        ),
         sa.Column("reasoning", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
     )
-    op.create_index("ix_graph_relationships_patient", "graph_relationships", ["patient_id", "relationship_type"])
+    op.create_index(
+        "ix_graph_relationships_patient", "graph_relationships", ["patient_id", "relationship_type"]
+    )
 
     op.create_table(
         "medication_safety_checks",

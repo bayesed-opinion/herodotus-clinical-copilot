@@ -37,7 +37,9 @@ def test_access_token_contains_expected_claims() -> None:
 
 def test_access_token_rejects_wrong_secret() -> None:
     """JWT validation must reject tokens signed by a different secret."""
-    token = create_access_token(uuid4(), "doctor", Settings(JWT_SECRET_KEY="secret-a-with-at-least-32-bytes-ok"))
+    token = create_access_token(
+        uuid4(), "doctor", Settings(JWT_SECRET_KEY="secret-a-with-at-least-32-bytes-ok")
+    )
 
     with pytest.raises(InvalidTokenError):
         decode_access_token(token, Settings(JWT_SECRET_KEY="secret-b-with-at-least-32-bytes-ok"))

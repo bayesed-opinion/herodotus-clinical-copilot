@@ -5,8 +5,9 @@ from uuid import UUID
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import contains_eager, selectinload
 
 from app.application.audit import AuditService
 from app.core.config import Settings
@@ -14,7 +15,13 @@ from app.core.security import create_access_token, generate_refresh_token, hash_
 from app.core.token_hashing import hash_refresh_token
 from app.domain.enums import UserRole, UserStatus
 from app.infrastructure.database.models import Doctor, Patient, RefreshToken, User
-from app.schemas.auth import AuthenticatedUserResponse, RegisterRequest, TokenPairResponse
+from app.schemas.auth import (
+    AuthenticatedUserResponse,
+    DoctorRegisterRequest,
+    DoctorResponse,
+    RegisterRequest,
+    TokenPairResponse,
+)
 
 
 class AuthService:
@@ -26,39 +33,94 @@ class AuthService:
         self._audit = AuditService(session)
 
     async def register(self, payload: RegisterRequest, request: Request | None = None) -> TokenPairResponse:
-        """Create a new user and matching role profile."""
-        existing = await self._session.scalar(select(User).where(User.email == payload.email.lower()))
-        if existing:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered.")
-
-        user = User(
-            email=payload.email.lower(),
-            password_hash=hash_password(payload.password),
-            role=payload.role,
-            status=UserStatus.ACTIVE
-            if payload.role in {UserRole.PATIENT, UserRole.ADMIN}
-            else UserStatus.PENDING_VERIFICATION,
-        )
-        self._session.add(user)
-        await self._session.flush()
-
-        if payload.role == UserRole.PATIENT:
-            self._session.add(Patient(user_id=user.id))
-        elif payload.role == UserRole.DOCTOR:
-            self._session.add(Doctor(user_id=user.id, display_name=payload.display_name or payload.email))
-
-        await self._audit.record(
-            actor_user_id=user.id,
-            action="auth.register",
-            resource_type="user",
-            resource_id=user.id,
-            ip_address=_client_ip(request),
-            user_agent=_user_agent(request),
-            metadata={"role": user.role.value},
-        )
+        """Create a patient account and sign it in."""
+        user = await self._create_user(payload.email, payload.password, UserRole.PATIENT, UserStatus.ACTIVE)
+        self._session.add(Patient(user_id=user.id))
+        await self._record("auth.register", user, request, metadata={"role": user.role.value})
         await self._session.commit()
         await self._session.refresh(user)
         return await self._issue_token_pair(user)
+
+    async def register_doctor(
+        self, payload: DoctorRegisterRequest, request: Request | None = None
+    ) -> DoctorResponse:
+        """Create a doctor account that cannot sign in until an admin approves it."""
+        user = await self._create_user(
+            payload.email, payload.password, UserRole.DOCTOR, UserStatus.PENDING_VERIFICATION
+        )
+        doctor = Doctor(
+            user_id=user.id,
+            display_name=payload.display_name,
+            license_number=payload.license_number,
+            user=user,
+        )
+        self._session.add(doctor)
+        await self._record("auth.register", user, request, metadata={"role": user.role.value})
+        await self._session.commit()
+        return _doctor_response(doctor)
+
+    async def create_admin(self, email: str, password: str) -> User:
+        """Create an admin account. Only the command line calls this."""
+        user = await self._create_user(email, password, UserRole.ADMIN, UserStatus.ACTIVE)
+        await self._record("auth.create_admin", user, None)
+        await self._session.commit()
+        return user
+
+    async def pending_doctors(self) -> list[DoctorResponse]:
+        """List the doctors waiting for approval, oldest first."""
+        doctors = await self._session.scalars(
+            select(Doctor)
+            .join(User)
+            .options(contains_eager(Doctor.user))
+            .where(User.status == UserStatus.PENDING_VERIFICATION)
+            .order_by(User.created_at)
+        )
+        return [_doctor_response(doctor) for doctor in doctors]
+
+    async def approve_doctor(
+        self, doctor_id: UUID, admin: User, request: Request | None = None
+    ) -> DoctorResponse:
+        """Let a waiting doctor sign in."""
+        doctor = await self._session.scalar(
+            select(Doctor)
+            .join(User)
+            .options(contains_eager(Doctor.user))
+            .where(Doctor.id == doctor_id, User.status == UserStatus.PENDING_VERIFICATION)
+        )
+        if not doctor:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="No doctor is waiting with this id."
+            )
+        doctor.user.status = UserStatus.ACTIVE
+        doctor.verified_at = datetime.now(UTC)
+        await self._record("admin.approve_doctor", admin, request, metadata={"doctor_id": str(doctor.id)})
+        await self._session.commit()
+        return _doctor_response(doctor)
+
+    async def _create_user(self, email: str, password: str, role: UserRole, user_status: UserStatus) -> User:
+        user = User(email=email.lower(), password_hash=hash_password(password), role=role, status=user_status)
+        self._session.add(user)
+        try:
+            await self._session.flush()
+        except IntegrityError as exc:
+            await self._session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail="Email is already registered."
+            ) from exc
+        return user
+
+    async def _record(
+        self, action: str, actor: User, request: Request | None, metadata: dict | None = None
+    ) -> None:
+        await self._audit.record(
+            actor_user_id=actor.id,
+            action=action,
+            resource_type="user",
+            resource_id=actor.id,
+            ip_address=_client_ip(request),
+            user_agent=_user_agent(request),
+            metadata=metadata,
+        )
 
     async def login(self, email: str, password: str, request: Request | None = None) -> TokenPairResponse:
         """Authenticate a user and issue a new token pair."""
@@ -74,8 +136,7 @@ class AuthService:
             await self._session.commit()
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")
 
-        if user.status == UserStatus.DISABLED:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is disabled.")
+        _require_active(user)
 
         user.last_login_at = datetime.now(UTC)
         await self._audit.record(
@@ -94,8 +155,7 @@ class AuthService:
         """Rotate a valid refresh token and issue a fresh token pair."""
         stored_token = await self._get_active_refresh_token(refresh_token)
         user = stored_token.user
-        if user.status == UserStatus.DISABLED:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is disabled.")
+        _require_active(user)
 
         stored_token.revoked_at = datetime.now(UTC)
         token_pair = await self._issue_token_pair(user, commit=False)
@@ -163,12 +223,33 @@ class AuthService:
         """Load and validate a refresh token from server-side storage."""
         token_hash = hash_refresh_token(refresh_token)
         stored_token = await self._session.scalar(
-            select(RefreshToken).options(selectinload(RefreshToken.user)).where(RefreshToken.token_hash == token_hash)
+            select(RefreshToken)
+            .options(selectinload(RefreshToken.user))
+            .where(RefreshToken.token_hash == token_hash)
         )
         now = datetime.now(UTC)
         if not stored_token or stored_token.revoked_at is not None or stored_token.expires_at <= now:
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token.")
         return stored_token
+
+
+def _require_active(user: User) -> None:
+    if user.status == UserStatus.PENDING_VERIFICATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="This account is waiting for approval."
+        )
+    if user.status != UserStatus.ACTIVE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is disabled.")
+
+
+def _doctor_response(doctor: Doctor) -> DoctorResponse:
+    return DoctorResponse(
+        doctor_id=doctor.id,
+        email=doctor.user.email,
+        display_name=doctor.display_name,
+        license_number=doctor.license_number,
+        status=doctor.user.status,
+    )
 
 
 def _client_ip(request: Request | None) -> str | None:

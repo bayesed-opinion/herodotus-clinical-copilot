@@ -8,14 +8,19 @@ from app.domain.enums import UserRole, UserStatus
 
 
 class RegisterRequest(BaseModel):
-    """Request payload for account registration."""
+    """Request payload for patient registration."""
 
     model_config = ConfigDict(extra="forbid")
 
     email: EmailStr
     password: str = Field(min_length=12, max_length=128)
-    role: UserRole
-    display_name: str | None = Field(default=None, max_length=200)
+
+
+class DoctorRegisterRequest(RegisterRequest):
+    """Request payload for a doctor account, which an admin has to approve."""
+
+    display_name: str = Field(min_length=1, max_length=200)
+    license_number: str = Field(min_length=1, max_length=120)
 
 
 class LoginRequest(BaseModel):
@@ -66,10 +71,21 @@ class TokenPairResponse(BaseModel):
     user: AuthenticatedUserResponse
 
 
+class DoctorResponse(BaseModel):
+    """A doctor account as seen by the doctor and by admins."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    doctor_id: UUID
+    email: EmailStr
+    display_name: str
+    license_number: str | None
+    status: UserStatus
+
+
 class LogoutResponse(BaseModel):
     """Logout response."""
 
     model_config = ConfigDict(extra="forbid")
 
     revoked: bool
-

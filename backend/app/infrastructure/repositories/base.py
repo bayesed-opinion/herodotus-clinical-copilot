@@ -39,4 +39,3 @@ class PatientScopedRepository(Repository[ModelT]):
         )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none()
-

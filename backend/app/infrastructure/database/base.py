@@ -43,4 +43,3 @@ class PatientScopedMixin:
     """Marks records that must be filtered by patient authorization."""
 
     patient_id: Mapped[UUID]
-

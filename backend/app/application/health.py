@@ -23,4 +23,3 @@ class HealthService:
 def get_health_service() -> HealthService:
     """Build a health service from application settings."""
     return HealthService(get_settings())
-

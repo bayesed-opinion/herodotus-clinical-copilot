@@ -16,4 +16,3 @@ async def get_session() -> AsyncGenerator[AsyncSession, None]:
     """Yield an async database session for request-scoped dependencies."""
     async with AsyncSessionLocal() as session:
         yield session
-

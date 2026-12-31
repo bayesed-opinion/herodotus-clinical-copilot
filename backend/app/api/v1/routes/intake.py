@@ -1,53 +1,45 @@
 """Patient intake conversation routes."""
 
-from uuid import UUID
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.dependencies import authorize_patient_access, get_current_user
+from app.api.dependencies import authorize_patient_access, get_current_user, require_roles
 from app.application.intake import IntakeAgent, get_intake_agent
-from app.infrastructure.database.models import User
+from app.domain.enums import UserRole
+from app.domain.ids import PatientId, UserId
+from app.infrastructure.database.models import Conversation, ConversationMessage, User
 from app.infrastructure.database.session import get_session
 from app.schemas.conversation import ConversationRead, MessageCreate, MessageRead
 
 router = APIRouter(prefix="/patients/{patient_id}/intake", tags=["intake"])
 
 
+AllowedPatient = Annotated[PatientId, Depends(authorize_patient_access)]
+Session = Annotated[AsyncSession, Depends(get_session)]
+Agent = Annotated[IntakeAgent, Depends(get_intake_agent)]
+
+
 @router.get("", response_model=ConversationRead)
 async def get_intake_conversation(
-    patient_id: UUID,
-    current_user: User = Depends(get_current_user),
-    authorized_patient_id: UUID = Depends(authorize_patient_access),
-    session: AsyncSession = Depends(get_session),
-    agent: IntakeAgent = Depends(get_intake_agent),
-):
-    """Retrieve or start the active intake conversation for the patient."""
-    return await agent.get_or_create_intake_conversation(
-        session=session,
-        patient_id=authorized_patient_id,
-        user_id=current_user.id,
-    )
+    patient_id: AllowedPatient,
+    current_user: Annotated[User, Depends(get_current_user)],
+    session: Session,
+    agent: Agent,
+) -> Conversation:
+    """Open the patient's intake conversation, or start one."""
+    return await agent.get_or_create_intake_conversation(session, patient_id, UserId(current_user.id))
 
 
 @router.post("/messages", response_model=MessageRead)
 async def send_intake_message(
-    patient_id: UUID,
+    patient_id: AllowedPatient,
     message: MessageCreate,
-    authorized_patient_id: UUID = Depends(authorize_patient_access),
-    session: AsyncSession = Depends(get_session),
-    agent: IntakeAgent = Depends(get_intake_agent),
-):
-    """Post a user message and get an adaptive AI follow-up."""
-    # First, find the active conversation
-    conversation = await agent.get_or_create_intake_conversation(
-        session=session,
-        patient_id=authorized_patient_id,
-        user_id=authorized_patient_id, # Simplified for MVP, should be current_user.id
-    )
-    
-    return await agent.process_user_message(
-        session=session,
-        conversation_id=conversation.id,
-        user_content=message.content,
-    )
+    current_user: Annotated[User, Depends(require_roles(UserRole.PATIENT))],
+    session: Session,
+    agent: Agent,
+) -> ConversationMessage:
+    """Save a message from the patient and reply with the next question."""
+    conversation = await agent.get_or_create_intake_conversation(session, patient_id, UserId(current_user.id))
+    return await agent.process_user_message(session, conversation.id, message.content)

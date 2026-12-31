@@ -18,4 +18,3 @@ def test_health_endpoint_returns_service_metadata() -> None:
         "version": "0.1.0",
         "environment": "local",
     }
-

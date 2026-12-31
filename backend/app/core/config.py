@@ -5,6 +5,9 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The size of the vector column. Changing it needs a migration.
+EMBEDDING_DIMENSIONS = 1536
+
 
 class Settings(BaseSettings):
     """Runtime settings loaded from environment variables."""
@@ -20,12 +23,17 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://herodotus:herodotus@localhost:5432/herodotus",
         alias="DATABASE_URL",
     )
-    jwt_secret_key: str = Field(default="local-development-secret-change-me", alias="JWT_SECRET_KEY")
+    jwt_secret_key: str = Field(alias="JWT_SECRET_KEY", min_length=32)
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     access_token_minutes: int = Field(default=15, alias="ACCESS_TOKEN_MINUTES")
     refresh_token_days: int = Field(default=30, alias="REFRESH_TOKEN_DAYS")
     storage_dir: str = Field(default="./storage", alias="STORAGE_DIR")
+    max_upload_mb: int = Field(default=20, alias="MAX_UPLOAD_MB")
     openai_api_key: str = Field(default="", alias="OPENAI_API_KEY")
+    chat_model: str = Field(default="gpt-4o-mini", alias="CHAT_MODEL")
+    embedding_model: str = Field(default="text-embedding-3-small", alias="EMBEDDING_MODEL")
+    # Records further than this from the question (cosine distance, 0 to 2) count as not relevant.
+    max_search_distance: float = Field(default=0.7, alias="MAX_SEARCH_DISTANCE")
 
 
 @lru_cache(maxsize=1)

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class PatientBase(BaseModel):
@@ -21,6 +21,7 @@ class PatientRead(PatientBase):
 
 class PatientOverview(BaseModel):
     """Summary of patient for the doctor's patient list."""
+
     id: UUID
     email: str
     full_name: str | None = None
@@ -30,7 +31,8 @@ class PatientOverview(BaseModel):
 
 class TimelineEvent(BaseModel):
     """Generic event for the patient timeline."""
-    event_type: str # 'diagnosis', 'medication', 'visit', 'lab_result'
+
+    event_type: str  # 'diagnosis', 'medication', 'visit', 'lab_result'
     date: datetime | date
     title: str
     description: str | None = None

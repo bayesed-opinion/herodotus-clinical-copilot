@@ -23,3 +23,8 @@ Thumbs.db
 .vscode/
 .idea/
 
+
+# Local file storage and tool caches.
+storage/
+.ruff_cache/
+.venv/
