@@ -9,6 +9,8 @@ from app.application.auth import AuthService
 from app.core.config import Settings, get_settings
 from app.infrastructure.database.session import get_session
 from app.schemas.auth import (
+    DoctorRegisterRequest,
+    DoctorResponse,
     LoginRequest,
     LogoutRequest,
     LogoutResponse,
@@ -34,8 +36,18 @@ async def register(
     request: Request,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> TokenPairResponse:
-    """Register a user and issue an initial token pair."""
+    """Register a patient and issue an initial token pair."""
     return await service.register(payload, request)
+
+
+@router.post("/register/doctor", response_model=DoctorResponse, status_code=202)
+async def register_doctor(
+    payload: DoctorRegisterRequest,
+    request: Request,
+    service: Annotated[AuthService, Depends(get_auth_service)],
+) -> DoctorResponse:
+    """Ask for a doctor account. It works once an admin approves it."""
+    return await service.register_doctor(payload, request)
 
 
 @router.post("/login", response_model=TokenPairResponse)

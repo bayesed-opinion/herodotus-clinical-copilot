@@ -10,9 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.application.auth import user_id_from_claims
+from app.application.doctor import active_grants
 from app.core.config import Settings, get_settings
 from app.core.security import decode_access_token
 from app.domain.enums import UserRole, UserStatus
+from app.domain.ids import DoctorId, PatientId
 from app.infrastructure.database.models import Doctor, Patient, PatientDoctorAccess, User
 from app.infrastructure.database.session import get_session
 
@@ -34,7 +36,7 @@ async def get_current_user(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid access token.")
 
     user = await session.get(User, user_id_from_claims(claims))
-    if not user or user.status == UserStatus.DISABLED:
+    if not user or user.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Inactive or missing user.")
     return user
 
@@ -76,15 +78,15 @@ async def authorize_patient_access(
     patient_id: UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
-) -> UUID:
+) -> PatientId:
     """Authorize access to a patient-scoped resource and return the patient ID."""
     if current_user.role == UserRole.ADMIN:
-        return patient_id
+        return PatientId(patient_id)
 
     if current_user.role == UserRole.PATIENT:
         patient = await session.scalar(select(Patient).where(Patient.user_id == current_user.id))
         if patient and patient.id == patient_id:
-            return patient_id
+            return PatientId(patient_id)
 
     if current_user.role == UserRole.DOCTOR:
         doctor = await session.scalar(select(Doctor).where(Doctor.user_id == current_user.id))
@@ -92,11 +94,12 @@ async def authorize_patient_access(
             grant = await session.scalar(
                 select(PatientDoctorAccess).where(
                     PatientDoctorAccess.patient_id == patient_id,
-                    PatientDoctorAccess.doctor_id == doctor.id,
-                    PatientDoctorAccess.revoked_at.is_(None),
+                    active_grants(DoctorId(doctor.id)),
                 )
             )
             if grant:
-                return patient_id
+                return PatientId(patient_id)
 
-    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient.")
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient."
+    )

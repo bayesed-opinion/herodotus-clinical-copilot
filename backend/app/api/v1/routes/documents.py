@@ -1,14 +1,14 @@
 """Endpoints for document ingestion and retrieval."""
 
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import authorize_patient_access, get_current_user
-from app.application.documents import ingest_document
+from app.application.documents import FILE_TYPES, ingest_document
+from app.domain.ids import PatientId, UserId
 from app.infrastructure.database.models import Document, User
 from app.infrastructure.database.session import get_session
 from app.infrastructure.storage.base import ObjectStorageService
@@ -17,17 +17,10 @@ from app.schemas.document import DocumentListResponse, DocumentResponse
 
 router = APIRouter(prefix="/patients/{patient_id}/documents", tags=["documents"])
 
-# Accepted file types for MVP
-ALLOWED_CONTENT_TYPES = [
-    "application/pdf",
-    "image/jpeg",
-    "image/png",
-    "image/jpg",
-]
 
 @router.post("", response_model=DocumentResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
-    patient_id: Annotated[UUID, Depends(authorize_patient_access)],
+    patient_id: Annotated[PatientId, Depends(authorize_patient_access)],
     background_tasks: BackgroundTasks,
     file: Annotated[UploadFile, File(...)],
     current_user: Annotated[User, Depends(get_current_user)],
@@ -35,10 +28,10 @@ async def upload_document(
     storage: Annotated[ObjectStorageService, Depends(get_storage_service)],
 ) -> Document:
     """Upload a medical document for processing."""
-    if file.content_type not in ALLOWED_CONTENT_TYPES:
+    if file.content_type not in FILE_TYPES:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Unsupported file type. Allowed types: {', '.join(ALLOWED_CONTENT_TYPES)}",
+            detail=f"Unsupported file type. Allowed types: {', '.join(FILE_TYPES)}",
         )
 
     document = await ingest_document(
@@ -47,18 +40,19 @@ async def upload_document(
         background_tasks=background_tasks,
         file=file,
         patient_id=patient_id,
-        uploader_id=current_user.id,
+        uploader_id=UserId(current_user.id),
     )
 
     return document
 
+
 @router.get("", response_model=DocumentListResponse)
 async def list_documents(
-    patient_id: Annotated[UUID, Depends(authorize_patient_access)],
+    patient_id: Annotated[PatientId, Depends(authorize_patient_access)],
     current_user: Annotated[User, Depends(get_current_user)],
     session: Annotated[AsyncSession, Depends(get_session)],
-    skip: int = 0,
-    limit: int = 100,
+    skip: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
 ) -> DocumentListResponse:
     """List documents for a patient."""
     count_stmt = select(func.count()).select_from(Document).where(Document.patient_id == patient_id)

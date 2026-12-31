@@ -1,14 +1,16 @@
 """SQLAlchemy models for the initial Herodotus schema."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID, uuid4
 
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import JSON, Date, DateTime, Enum, ForeignKey, Index, Numeric, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID as PostgresUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.config import EMBEDDING_DIMENSIONS
 from app.domain.enums import (
     ConversationType,
     DocumentStatus,
@@ -21,7 +23,6 @@ from app.domain.enums import (
     UserStatus,
 )
 from app.infrastructure.database.base import Base, TimestampMixin
-from app.infrastructure.database.types import Vector
 
 
 def uuid_pk() -> Mapped[UUID]:
@@ -201,10 +202,12 @@ class Embedding(Base):
     __tablename__ = "embeddings"
 
     id: Mapped[UUID] = uuid_pk()
-    chunk_id: Mapped[UUID] = mapped_column(ForeignKey("document_chunks.id", ondelete="CASCADE"), nullable=False)
+    chunk_id: Mapped[UUID] = mapped_column(
+        ForeignKey("document_chunks.id", ondelete="CASCADE"), nullable=False
+    )
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(120), nullable=False)
-    embedding: Mapped[list[float]] = mapped_column(Vector(1536), nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=False)
     created_at: Mapped[datetime] = created_at_column()
 
     chunk: Mapped[DocumentChunk] = relationship(back_populates="embedding")
@@ -348,7 +351,9 @@ class ClinicalSourceRef(Base):
     id: Mapped[UUID] = uuid_pk()
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
     document_id: Mapped[UUID] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"), nullable=False)
-    document_page_id: Mapped[UUID | None] = mapped_column(ForeignKey("document_pages.id", ondelete="SET NULL"))
+    document_page_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("document_pages.id", ondelete="SET NULL")
+    )
     chunk_id: Mapped[UUID | None] = mapped_column(ForeignKey("document_chunks.id", ondelete="SET NULL"))
     entity_table: Mapped[str] = mapped_column(String(80), nullable=False)
     entity_id: Mapped[UUID] = mapped_column(PostgresUUID(as_uuid=True), nullable=False)
@@ -376,7 +381,9 @@ class Conversation(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(50), default="active", nullable=False)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    messages: Mapped[list["ConversationMessage"]] = relationship(back_populates="conversation", order_by="ConversationMessage.created_at")
+    messages: Mapped[list["ConversationMessage"]] = relationship(
+        back_populates="conversation", order_by="ConversationMessage.created_at"
+    )
 
 
 class ConversationMessage(Base):
@@ -385,12 +392,19 @@ class ConversationMessage(Base):
     __tablename__ = "conversation_messages"
 
     id: Mapped[UUID] = uuid_pk()
-    conversation_id: Mapped[UUID] = mapped_column(ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False)
-    sender_role: Mapped[MessageSender] = mapped_column(enum_type(MessageSender, "message_sender"), nullable=False)
+    conversation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False
+    )
+    sender_role: Mapped[MessageSender] = mapped_column(
+        enum_type(MessageSender, "message_sender"), nullable=False
+    )
     content: Mapped[str] = mapped_column(Text, nullable=False)
     structured_payload_json: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     citations_json: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
-    created_at: Mapped[datetime] = created_at_column()
+    # Set here because now() is the same for a whole transaction, so a question and its reply would tie.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC), server_default=func.now(), nullable=False
+    )
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
 
@@ -402,7 +416,9 @@ class GraphNode(Base, TimestampMixin):
 
     id: Mapped[UUID] = uuid_pk()
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
-    node_type: Mapped[GraphNodeType] = mapped_column(enum_type(GraphNodeType, "graph_node_type"), nullable=False)
+    node_type: Mapped[GraphNodeType] = mapped_column(
+        enum_type(GraphNodeType, "graph_node_type"), nullable=False
+    )
     label: Mapped[str] = mapped_column(String(255), nullable=False)
     entity_table: Mapped[str | None] = mapped_column(String(80), nullable=True)
     entity_id: Mapped[UUID | None] = mapped_column(PostgresUUID(as_uuid=True), nullable=True)
@@ -416,8 +432,12 @@ class GraphRelationship(Base, TimestampMixin):
 
     id: Mapped[UUID] = uuid_pk()
     patient_id: Mapped[UUID] = mapped_column(ForeignKey("patients.id", ondelete="CASCADE"), nullable=False)
-    source_node_id: Mapped[UUID] = mapped_column(ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False)
-    target_node_id: Mapped[UUID] = mapped_column(ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False)
+    source_node_id: Mapped[UUID] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False
+    )
+    target_node_id: Mapped[UUID] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"), nullable=False
+    )
     relationship_type: Mapped[GraphRelationshipType] = mapped_column(
         enum_type(GraphRelationshipType, "graph_relationship_type"),
         nullable=False,

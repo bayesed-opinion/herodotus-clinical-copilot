@@ -15,7 +15,7 @@ class FakeAuthService:
 
     async def register(self, payload, request) -> TokenPairResponse:
         """Return a deterministic token pair for registration."""
-        return _token_pair(payload.email, payload.role)
+        return _token_pair(payload.email, UserRole.PATIENT)
 
     async def login(self, email: str, password: str, request) -> TokenPairResponse:
         """Return a deterministic token pair for login."""
@@ -53,7 +53,7 @@ def test_register_route_returns_token_pair() -> None:
 
     response = client.post(
         "/api/v1/auth/register",
-        json={"email": "patient@example.com", "password": "long-secure-password", "role": "patient"},
+        json={"email": "patient@example.com", "password": "long-secure-password"},
     )
 
     assert response.status_code == 201
@@ -73,7 +73,9 @@ def test_login_refresh_and_logout_routes_return_contracts() -> None:
         "/api/v1/auth/login",
         json={"email": "patient@example.com", "password": "long-secure-password"},
     )
-    refresh = client.post("/api/v1/auth/refresh", json={"refresh_token": "refresh-token-value-long-enough-32"})
+    refresh = client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": "refresh-token-value-long-enough-32"}
+    )
     logout = client.post("/api/v1/auth/logout", json={"refresh_token": "refresh-token-value-long-enough-32"})
 
     assert login.status_code == 200

@@ -11,7 +11,7 @@ Phase 2 establishes the backend service foundation for later authentication, ing
 - Alembic migration for PostgreSQL and `pgvector`.
 - Repository base classes.
 - Dockerfile for the API.
-- Docker Compose stack with PostgreSQL, Redis, MinIO, and API.
+- Docker Compose stack with PostgreSQL and the API.
 - Backend tests for health and metadata registration.
 
 ## Intentional Deferrals
@@ -39,7 +39,7 @@ pytest
 Run local infrastructure:
 
 ```powershell
-docker compose -f infra/docker-compose.yml up --build
+docker compose --env-file .env -f infra/docker-compose.yml up --build
 ```
 
 Run migrations:

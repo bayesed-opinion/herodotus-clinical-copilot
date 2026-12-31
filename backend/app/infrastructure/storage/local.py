@@ -42,6 +42,7 @@ class LocalStorageService(ObjectStorageService):
         if file_path.exists():
             os.remove(file_path)
 
+
 def get_storage_service() -> ObjectStorageService:
     """Dependency provider for the storage service."""
     return LocalStorageService()

@@ -1,15 +1,23 @@
 """Document business logic and orchestration."""
 
 import hashlib
-from uuid import UUID
 
-from fastapi import BackgroundTasks, UploadFile
+from fastapi import BackgroundTasks, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.domain.enums import DocumentStatus, DocumentType
+from app.domain.ids import PatientId, UserId
 from app.infrastructure.database.models import Document
 from app.infrastructure.storage.base import ObjectStorageService
 from app.workers.document_processor import process_document_task
+
+# Accepted types, with the extension used in storage and the first bytes of a real file.
+FILE_TYPES = {
+    "application/pdf": ("pdf", b"%PDF-"),
+    "image/jpeg": ("jpg", b"\xff\xd8\xff"),
+    "image/png": ("png", b"\x89PNG\r\n\x1a\n"),
+}
 
 
 async def determine_document_type(filename: str) -> DocumentType:
@@ -33,8 +41,8 @@ async def ingest_document(
     storage: ObjectStorageService,
     background_tasks: BackgroundTasks,
     file: UploadFile,
-    patient_id: UUID,
-    uploader_id: UUID,
+    patient_id: PatientId,
+    uploader_id: UserId,
 ) -> Document:
     """
     Handle the full flow of uploading a document:
@@ -43,17 +51,20 @@ async def ingest_document(
     3. Save DB record
     4. Queue processing task
     """
-    # Read entire file into memory for hashing and upload.
-    # For large files in a real production app, this should be chunked.
-    file_content = await file.read()
+    limit = get_settings().max_upload_mb
+    file_content = await file.read(limit * 1024 * 1024 + 1)
+    if len(file_content) > limit * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, f"The file is larger than {limit} MB.")
+    content_type = file.content_type or ""
+    extension, signature = FILE_TYPES[content_type]
+    if not file_content.startswith(signature):
+        raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE, "The file does not match its type.")
     file_hash = hashlib.sha256(file_content).hexdigest()
 
     # Create safe storage key
-    extension = file.filename.split(".")[-1] if file.filename and "." in file.filename else "bin"
     storage_key = f"patients/{patient_id}/documents/{file_hash}.{extension}"
 
     # Upload to storage
-    content_type = file.content_type or "application/octet-stream"
     await storage.upload_file(file_content, storage_key, content_type)
 
     # Determine type

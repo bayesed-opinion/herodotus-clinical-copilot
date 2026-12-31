@@ -1,2 +1,1 @@
 """Herodotus backend application package."""
-

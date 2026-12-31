@@ -38,4 +38,3 @@ class AuditService:
         )
         self._session.add(entry)
         return entry
-

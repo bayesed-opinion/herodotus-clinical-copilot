@@ -2,6 +2,7 @@
 
 import io
 import logging
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pypdf import PdfReader
@@ -9,6 +10,7 @@ from sqlalchemy import select
 
 from app.application.rag import index_document_pages
 from app.domain.enums import DocumentStatus
+from app.domain.ids import PatientId
 from app.infrastructure.ai.embeddings import get_embedding_service
 from app.infrastructure.database.models import Document, DocumentPage
 from app.infrastructure.database.session import AsyncSessionLocal
@@ -56,8 +58,7 @@ async def process_document_task(document_id: UUID) -> None:
             if document.content_type == "application/pdf":
                 extracted_pages = await extract_pdf_text(file_content)
             else:
-                # Basic handling for images/unsupported text for MVP
-                extracted_pages = ["(Text extraction not fully supported for this file type in MVP)"]
+                logger.info(f"Document {document_id} is an image, and its text is not read.")
 
             # Save pages
             pages = []
@@ -65,28 +66,30 @@ async def process_document_task(document_id: UUID) -> None:
                 page = DocumentPage(
                     document_id=document.id,
                     page_number=index,
-                    text=page_text.strip(),
+                    text=page_text.replace("\x00", "").strip(),
                     ocr_confidence=None,  # Not calculating for pypdf
                 )
                 session.add(page)
                 pages.append(page)
-                
+
             # Embed and index pages
             embedding_service = get_embedding_service()
             await index_document_pages(
                 session=session,
                 embedding_service=embedding_service,
                 document_id=document.id,
-                patient_id=document.patient_id,
-                pages=pages
+                patient_id=PatientId(document.patient_id),
+                pages=pages,
             )
 
             # Mark processed
             document.status = DocumentStatus.PROCESSED
+            document.processed_at = datetime.now(UTC)
             await session.commit()
             logger.info(f"Successfully processed document {document_id}")
 
         except Exception as e:
             logger.error(f"Error processing document {document_id}: {e}")
+            await session.rollback()
             document.status = DocumentStatus.FAILED
             await session.commit()

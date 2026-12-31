@@ -1,5 +1,3 @@
-# Production-oriented API image for the Herodotus backend.
-
 FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -15,6 +13,8 @@ COPY alembic ./alembic
 COPY alembic.ini ./alembic.ini
 
 RUN pip install --no-cache-dir .
+
+RUN mkdir storage && chown appuser storage
 
 USER appuser
 
