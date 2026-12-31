@@ -6,15 +6,14 @@ The backend will expose versioned REST APIs under `/api/v1`. Chat endpoints may 
 
 ### POST `/auth/register`
 
-Creates a patient, doctor, or admin account. Doctor accounts remain unverified until approved.
+Creates a patient account.
 
 Request:
 
 ```json
 {
   "email": "patient@example.com",
-  "password": "strong-password",
-  "role": "patient"
+  "password": "a-long-password"
 }
 ```
 
@@ -34,6 +33,20 @@ Response:
   }
 }
 ```
+
+### POST `/auth/register/doctor`
+
+Creates a doctor account that cannot sign in until an admin approves it. The request also needs `display_name` and `license_number`. No tokens are returned.
+
+### GET `/admin/doctors/pending`
+
+Lists the doctors waiting for approval. Admins only.
+
+### POST `/admin/doctors/{doctor_id}/approve`
+
+Approves a doctor. Admins only.
+
+The first admin is created with `python -m app.cli create-admin`.
 
 ### POST `/auth/login`
 

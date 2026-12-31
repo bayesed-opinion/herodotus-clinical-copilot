@@ -15,8 +15,8 @@ Phase 6 introduces the Patient Intake Agent, an adaptive conversational AI that 
 
 ## Implementation Details
 
-- **Context-Aware Prompts:** The system prompt for the intake agent dynamically includes the last 5 messages and relevant document chunks from semantic search.
-- **Secure Access:** Endpoints are protected by `authorize_patient_access`, ensuring only the patient (or authorized doctor) can access the intake stream.
+- **Prompts:** The rules in the system prompt never change. The last messages and the relevant document chunks are sent as JSON lines in the user prompt, so text inside a document is not read as an instruction.
+- **Secure Access:** Endpoints are protected by `authorize_patient_access`, so only the patient, an authorized doctor or an admin can read a conversation. Only the patient can send messages.
 - **Traceability:** Assistant messages include `citations_json`, linking AI questions back to the specific document chunks that triggered them.
 
 ## Next Steps

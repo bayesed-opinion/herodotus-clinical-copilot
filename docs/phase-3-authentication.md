@@ -17,7 +17,10 @@ Phase 3 adds the platform authentication foundation and reusable authorization d
 
 ## Auth Endpoints
 
-- `POST /api/v1/auth/register`
+- `POST /api/v1/auth/register` (patients)
+- `POST /api/v1/auth/register/doctor` (needs approval)
+- `GET /api/v1/admin/doctors/pending`
+- `POST /api/v1/admin/doctors/{doctor_id}/approve`
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
 - `POST /api/v1/auth/logout`
@@ -27,8 +30,8 @@ Phase 3 adds the platform authentication foundation and reusable authorization d
 - Passwords are never stored directly.
 - Refresh tokens are never stored directly.
 - Access tokens are short-lived bearer tokens.
-- Disabled users cannot authenticate or use existing access tokens.
-- Patient-scoped routes must use `authorize_patient_access` once implemented.
+- Disabled and unapproved users cannot authenticate or use existing access tokens.
+- Patient-scoped routes must use `authorize_patient_access`.
 
 ## Intentional Deferrals
 

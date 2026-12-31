@@ -1,28 +1,10 @@
 # Backend
 
-The backend is a FastAPI service that owns authentication, patient-scoped clinical data, document metadata, retrieval indexes, audit logging, and health checks.
+A FastAPI service for accounts, patient records, document search and the intake chatbot. See the [main README](../README.md) for setup and tests.
 
-## Local Development
+To run it without Docker for the API, start PostgreSQL with pgvector, copy `.env.example` to `backend/.env`, and run:
 
-Install dependencies:
-
-```powershell
-.\venv\Scripts\python.exe -m pip install -e .[dev]
-```
-
-Run the API:
-
-```powershell
+```bash
+alembic upgrade head
 uvicorn app.main:app --reload
 ```
-
-Run tests:
-
-```powershell
-pytest
-```
-
-## Database
-
-The MVP uses PostgreSQL with the `pgvector` extension. Alembic migrations live in `backend/alembic`.
-
